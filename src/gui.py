@@ -1,6 +1,6 @@
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 from game import GameState, WHITE, BLACK
 from search import best_move
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +29,7 @@ class PenteGUI:
         self.depth = tk.IntVar(value=1)
         self.alpha_beta = tk.BooleanVar(value=True)
 
+        self.comparison_window = None
         self.create_interface()
         self.draw_board()
 
@@ -86,6 +87,77 @@ class PenteGUI:
             fg="white",
             command=self.new_game
         ).pack(fill="x", padx=20, pady=15)
+
+        tk.Button(self.panel, text="Compare Algorithms", font=("Arial", 11, "bold"), bg="#3977C2", fg="white", command=self.open_comparison).pack(fill="x", padx=20, pady=2)
+
+    def open_comparison(self):
+        if self.comparison_window is not None and self.comparison_window.winfo_exists():
+            self.comparison_window.lift()
+            return
+        window = tk.Toplevel(self.root)
+        self.comparison_window = window
+        window.title("Algorithm Comparison")
+        window.geometry("680x390")
+        window.configure(bg="#141B29")
+        tk.Label(window, text="ALGORITHM COMPARISON", font=("Arial", 20, "bold"), bg="#141B29", fg="white").pack(pady=12)
+        info = tk.Label(window, text="Compare both algorithms on the current board", bg="#141B29", fg="white")
+        info.pack()
+        cards = tk.Frame(window, bg="#141B29")
+        cards.pack(fill="x", padx=16, pady=12)
+        labels = []
+        for name in ("MINIMAX", "ALPHA-BETA"):
+            card = tk.Frame(cards, bg="#202B3C", padx=15, pady=12)
+            card.pack(side="left", expand=True, fill="both", padx=5)
+            tk.Label(card, text=name, font=("Arial", 14, "bold"), bg="#202B3C", fg="#6EE7B7").pack(anchor="w")
+            label = tk.Label(card, text="Best Move: --\nNodes: --\nPruned: --\nTime: --", justify="left", bg="#202B3C", fg="white", font=("Arial", 12))
+            label.pack(anchor="w", pady=8)
+            labels.append(label)
+        summary = tk.Label(window, text="Node reduction: -- | Speedup: --", bg="#141B29", fg="#6EE7B7", wraplength=640)
+        summary.pack(pady=8)
+
+        def run():
+            if self.state.is_terminal():
+                messagebox.showwarning("Comparison", "Start a new game first.", parent=window)
+                return
+            if self.active_mode != "Human vs Human":
+                messagebox.showwarning("Comparison", "Select Human vs Human and start a new game to compare a stable position.", parent=window)
+                return
+            if self.future is not None and not self.future.done():
+                messagebox.showwarning("Comparison", "Wait for the current search to finish.", parent=window)
+                return
+            depth = self.depth.get()
+            if depth >= 3 and not messagebox.askyesno("Comparison", "Minimax at this depth may take a long time. Continue?", parent=window):
+                return
+            snapshot = self.state.copy()
+            info.config(text=f"Board: {snapshot.size} x {snapshot.size} | Depth: {depth} | Stones: {snapshot.stones}")
+            button.config(state="disabled")
+            summary.config(text="Running comparison...")
+            for label in labels:
+                label.config(text="Searching...")
+            def compare():
+                return (best_move(snapshot.copy(), depth, False), best_move(snapshot.copy(), depth, True))
+            future = self.executor.submit(compare)
+            self.future = future
+            def poll():
+                if not window.winfo_exists():
+                    return
+                if not future.done():
+                    window.after(100, poll)
+                    return
+                button.config(state="normal")
+                try:
+                    results = future.result()
+                    for label, (move, stats) in zip(labels, results):
+                        label.config(text=f"Best Move: {move}\nNodes: {stats['nodes']}\nPruned: {stats['pruned']}\nTime: {stats['time']:.4f} s")
+                    a, b = results[0][1], results[1][1]
+                    reduction = 100 * (1 - b['nodes'] / a['nodes']) if a['nodes'] else 0
+                    speedup = f"{a['time'] / b['time']:.2f}x" if b['time'] > 0 else "N/A"
+                    summary.config(text=f"Node reduction: {reduction:.1f}% | Speedup: {speedup}")
+                except Exception as error:
+                    summary.config(text=f"Error: {error}")
+            poll()
+        button = tk.Button(window, text="Run Comparison", command=run, bg="#3977C2", fg="white", font=("Arial", 12, "bold"))
+        button.pack(fill="x", padx=22, pady=8)
 
     def create_label(self, text, size=11, bold=False):
         font_style = "bold" if bold else "normal"
