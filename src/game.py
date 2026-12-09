@@ -17,7 +17,9 @@ class GameState:
         if size < 5:
             raise ValueError("Board size must be at least 5")
         self.size = size
-        self.board = [[EMPTY] * size for _ in range(size)]
+        self.board = []
+        for r in range(size):
+            self.board.append([EMPTY] * size)
         self.player = WHITE
         self.captures = {WHITE: 0, BLACK: 0}   # stones captured by each player
         self.stones = 0                         # stones currently on the board
@@ -26,7 +28,9 @@ class GameState:
     def copy(self):
         """Return an independent copy of this state."""
         new = GameState(self.size)
-        new.board = [row[:] for row in self.board]
+        new.board = []
+        for row in self.board:
+            new.board.append(row[:])
         new.player = self.player
         new.captures = dict(self.captures)
         new.stones = self.stones
@@ -64,7 +68,10 @@ class GameState:
             raise ValueError("That square is already occupied")
 
         me = self.player
-        opp = BLACK if me == WHITE else WHITE
+        if me == WHITE:
+            opp = BLACK
+        else:
+            opp = WHITE
         self.board[r][c] = me
         self.stones += 1
 
@@ -92,7 +99,10 @@ class GameState:
     def undo(self, record):
         """Restore the exact state before the apply() that made this record."""
         move, me, captured, prev_last = record
-        opp = BLACK if me == WHITE else WHITE
+        if me == WHITE:
+            opp = BLACK
+        else:
+            opp = WHITE
         r, c = move
         self.board[r][c] = EMPTY
         self.stones -= 1
