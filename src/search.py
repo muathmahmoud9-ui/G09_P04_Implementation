@@ -1,0 +1,1 @@
+"""Minimax and alpha-beta search for Pente."""
