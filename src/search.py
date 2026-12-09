@@ -1,13 +1,10 @@
 """Minimax and alpha-beta search for Pente."""
 import time
+import math
 
 WIN_SCORE = 1_000_000
 
-try:
-    from evaluation import evaluate
-except ImportError:          # evaluation.py is not ready yet: dummy for testing
-    def evaluate(state, player):
-        return 0
+from evaluation import evaluate
 
 USE_MOVE_ORDERING = True
 
@@ -20,6 +17,11 @@ def check_time(deadline):
     """Stop search when its optional deadline expires."""
     if deadline is not None and time.perf_counter() >= deadline:
         raise SearchTimeout()
+
+
+def move_score(pair):
+    """Return the score used for sorting moves."""
+    return pair[0]
 
 
 def get_ordered_moves(state, deadline=None):
@@ -40,8 +42,11 @@ def get_ordered_moves(state, deadline=None):
             score = evaluate(state, mover)
         state.undo(record)
         scored.append((score, move))
-    scored.sort(key=lambda pair: pair[0], reverse=True)
-    return [move for score, move in scored]
+    scored.sort(key=move_score, reverse=True)
+    ordered = []
+    for score, move in scored:
+        ordered.append(move)
+    return ordered
 
 
 
@@ -56,12 +61,15 @@ def minimax(state, depth, maximizing, player, stats, deadline=None):
         if w == 0:
             return 0
         # Prefer faster wins (larger depth left) and slower losses.
-        return WIN_SCORE + depth if w == player else -WIN_SCORE - depth
+        if w == player:
+            return WIN_SCORE + depth
+        else:
+            return -WIN_SCORE - depth
     if depth == 0:
         return evaluate(state, player)
 
     if maximizing:
-        best = float("-inf")
+        best = -math.inf
         for move in state.get_moves():
             record = state.apply(move)
             try:
@@ -70,7 +78,7 @@ def minimax(state, depth, maximizing, player, stats, deadline=None):
                 state.undo(record)
         return best
     else:
-        best = float("inf")
+        best = math.inf
         for move in state.get_moves():
             record = state.apply(move)
             try:
@@ -89,13 +97,16 @@ def alphabeta(state, depth, alpha, beta, maximizing, player, stats, deadline=Non
         w = state.winner()
         if w == 0:
             return 0
-        return WIN_SCORE + depth if w == player else -WIN_SCORE - depth
+        if w == player:
+            return WIN_SCORE + depth
+        else:
+            return -WIN_SCORE - depth
     if depth == 0:
         return evaluate(state, player)
 
     moves = get_ordered_moves(state, deadline)
     if maximizing:
-        best = float("-inf")
+        best = -math.inf
         for i, move in enumerate(moves):
             record = state.apply(move)
             try:
@@ -108,7 +119,7 @@ def alphabeta(state, depth, alpha, beta, maximizing, player, stats, deadline=Non
                 break
         return best
     else:
-        best = float("inf")
+        best = math.inf
         for i, move in enumerate(moves):
             record = state.apply(move)
             try:
@@ -127,15 +138,19 @@ def best_move(state, depth, use_alphabeta=True, time_limit=None):
     if time_limit is not None and time_limit <= 0:
         raise ValueError("Time limit must be positive")
     start = time.perf_counter()
-    deadline = None if time_limit is None else start + time_limit
+    deadline = None
+    if time_limit is not None:
+        deadline = start + time_limit
     stats = {"nodes": 0, "pruned": 0, "time": 0.0, "timed_out": False}
     if state.is_terminal():
         return None, stats
     candidates = state.get_moves()
-    chosen = candidates[0] if candidates else None
+    chosen = None
+    if candidates:
+        chosen = candidates[0]
     player = state.player
-    best_value = float("-inf")
-    alpha, beta = float("-inf"), float("inf")
+    best_value = -math.inf
+    alpha, beta = -math.inf, math.inf
     try:
         moves = get_ordered_moves(state, deadline)
         if moves:

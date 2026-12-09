@@ -19,6 +19,15 @@ sizes = [9, 13, 19]
 depths = [1, 2, 3]
 
 
+def get_values(size, depth, algorithm, metric):
+    """Collect matching measurements from the CSV rows."""
+    values = []
+    for r in results:
+        if int(r["board_size"]) == size and int(r["depth"]) == depth and r["algorithm"] == algorithm:
+            values.append(float(r[metric]))
+    return values
+
+
 def generate_statistics():
     """Calculate descriptive statistics for search experiments."""
     with open(data / "final_statistics.csv", "w", newline="") as file:
@@ -35,13 +44,7 @@ def generate_statistics():
                 for algorithm in algorithms:
                     for metric in ["time_seconds", "memory_kb", "nodes"]:
 
-                        values = [
-                            float(r[metric])
-                            for r in results
-                            if int(r["board_size"]) == size
-                            and int(r["depth"]) == depth
-                            and r["algorithm"] == algorithm
-                        ]
+                        values = get_values(size, depth, algorithm, metric)
 
                         writer.writerow([
                             size,
@@ -67,13 +70,7 @@ def generate_search_graph(metric, title, ylabel, filename):
             averages = []
 
             for size in sizes:
-                values = [
-                    float(r[metric])
-                    for r in results
-                    if int(r["board_size"]) == size
-                    and int(r["depth"]) == depth
-                    and r["algorithm"] == algorithm
-                ]
+                values = get_values(size, depth, algorithm, metric)
 
                 averages.append(statistics.mean(values))
 
@@ -125,15 +122,21 @@ def generate_win_rate():
 
     plt.figure(figsize=(10, 5))
 
+    left = []
+    right = []
+    for i in x:
+        left.append(i - 0.18)
+        right.append(i + 0.18)
+
     plt.bar(
-        [i - 0.18 for i in x],
+        left,
         minimax,
         width=0.36,
         label="Minimax"
     )
 
     plt.bar(
-        [i + 0.18 for i in x],
+        right,
         alpha_beta,
         width=0.36,
         label="Alpha-Beta"

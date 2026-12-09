@@ -122,9 +122,12 @@ class PenteGUI:
                 messagebox.showwarning("Weights", "Wait for the current search or matches to finish.", parent=window)
                 return
             try:
-                values = {key: int(entry.get()) for key, entry in entries.items()}
-                if any(not 0 <= v <= 100000 for v in values.values()):
-                    raise ValueError()
+                values = {}
+                for key, entry in entries.items():
+                    value = int(entry.get())
+                    if not 0 <= value <= 100000:
+                        raise ValueError()
+                    values[key] = value
             except ValueError:
                 messagebox.showerror("Weights", "Enter whole numbers from 0 to 100000.", parent=window)
                 return
@@ -175,21 +178,32 @@ class PenteGUI:
         progress = ttk.Progressbar(window, mode="determinate")
         progress.pack(fill="x", padx=20, pady=5)
         updates = Queue()
-        window.protocol("WM_DELETE_WINDOW", lambda: (self.match_cancel.set(), window.destroy()))
+        def close_matches():
+            self.match_cancel.set()
+            window.destroy()
+
+        window.protocol("WM_DELETE_WINDOW", close_matches)
 
         def player(name, depth, seconds):
             if name == "Random":
                 return random_move
             if name == "Greedy":
                 return greedy_move
-            return lambda state: best_move(state, depth, name == "Alpha-Beta", seconds)[0]
+            def search_player(state):
+                move, stats = best_move(state, depth, name == "Alpha-Beta", seconds)
+                return move
+            return search_player
 
         def run():
             if self.active_mode != "Human vs Human" or (self.future is not None and not self.future.done()):
                 messagebox.showwarning("Matches", "Select Human vs Human, start a new game and wait for any search to finish.", parent=window)
                 return
             config = {"player_a": a.get(), "depth_a": da.get(), "player_b": b.get(), "depth_b": db.get(), "board_size": size.get(), "games": games.get(), "time_limit_seconds": limit.get()}
-            if any(config[k] >= 2 and config[p] in ("Minimax", "Alpha-Beta") for k, p in [("depth_a", "player_a"), ("depth_b", "player_b")]):
+            higher_depth = False
+            for k, p in [("depth_a", "player_a"), ("depth_b", "player_b")]:
+                if config[k] >= 2 and config[p] in ("Minimax", "Alpha-Beta"):
+                    higher_depth = True
+            if higher_depth:
                 if not messagebox.askyesno("Matches", "Higher depths may take a long time. Continue?", parent=window):
                     return
             if self.future is not None and not self.future.done():
@@ -215,13 +229,28 @@ class PenteGUI:
                     if cancel.is_set():
                         break
                     a_white = i % 2 == 0
-                    white, black = (pa, pb) if a_white else (pb, pa)
+                    if a_white:
+                        white, black = pa, pb
+                    else:
+                        white, black = pb, pa
                     winner = play_game(white, black, config["board_size"])
-                    key = "draws" if winner == 0 else "a_wins" if (winner == WHITE) == a_white else "b_wins"
+                    if winner == 0:
+                        key = "draws"
+                    elif (winner == WHITE) == a_white:
+                        key = "a_wins"
+                    else:
+                        key = "b_wins"
                     result[key] += 1
                     completed += 1
                     updates.put((completed, dict(result)))
-                return {**config, **result, "completed_games": completed, "cancelled": completed < config["games"], "time_seconds": round(time.perf_counter() - start, 4), **{f"weight_{k}": v for k, v in WEIGHTS.items()}}
+                output = dict(config)
+                output.update(result)
+                output["completed_games"] = completed
+                output["cancelled"] = completed < config["games"]
+                output["time_seconds"] = round(time.perf_counter() - start, 4)
+                for k, v in WEIGHTS.items():
+                    output[f"weight_{k}"] = v
+                return output
             future = self.executor.submit(work)
             self.future = future
             def poll():
@@ -348,7 +377,10 @@ class PenteGUI:
         button.pack(fill="x", padx=22, pady=8)
 
     def create_label(self, text, size=11, bold=False):
-        font_style = "bold" if bold else "normal"
+        if bold:
+            font_style = "bold"
+        else:
+            font_style = "normal"
 
         label = tk.Label(
             self.panel,
@@ -364,7 +396,9 @@ class PenteGUI:
 
     @staticmethod
     def parse_limit(value):
-        return None if value == "Unlimited" else float(value)
+        if value == "Unlimited":
+            return None
+        return float(value)
 
     def create_settings(self):
         self.create_label("GAME SETTINGS", 15, True)
@@ -522,7 +556,10 @@ class PenteGUI:
         elif winner == 0:
             text = "Draw!"
         else:
-            text = "White's Turn" if self.state.player == WHITE else "Black's Turn"
+            if self.state.player == WHITE:
+                text = "White's Turn"
+            else:
+                text = "Black's Turn"
         self.status.config(text=text, fg="#6EE7B7")
 
     def is_ai_turn(self):
@@ -534,13 +571,13 @@ class PenteGUI:
         if self.state.is_terminal() or not self.is_ai_turn():
             return
         generation = self.generation
-        self.root.after(150, lambda: self.ai_move(generation))
+        self.root.after(150, self.ai_move, generation)
 
     def ai_move(self, generation):
         if generation != self.generation or self.state.is_terminal() or not self.is_ai_turn():
             return
         if self.future is not None and not self.future.done():
-            self.root.after(100, lambda: self.ai_move(generation))
+            self.root.after(100, self.ai_move, generation)
             return
         self.status.config(text="AI is thinking...")
         self.future = self.executor.submit(best_move, self.state.copy(), self.depth.get(), self.alpha_beta.get(), self.parse_limit(self.time_limit.get()))
@@ -550,7 +587,7 @@ class PenteGUI:
         if generation != self.generation:
             return
         if not future.done():
-            self.root.after(100, lambda: self.poll_ai(generation, future))
+            self.root.after(100, self.poll_ai, generation, future)
             return
         try:
             move, stats = future.result()
@@ -562,7 +599,10 @@ class PenteGUI:
             return
         self.nodes_label.config(text=f"Nodes searched: {stats['nodes']}")
         self.pruned_label.config(text=f"Nodes pruned: {stats['pruned']}")
-        self.time_label.config(text=f"Search time: {stats['time']:.3f} s" + (" (limit)" if stats.get("timed_out") else ""))
+        time_text = f"Search time: {stats['time']:.3f} s"
+        if stats.get("timed_out"):
+            time_text += " (limit)"
+        self.time_label.config(text=time_text)
         self.refresh_game()
         self.schedule_ai()
 
