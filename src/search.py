@@ -1,1 +1,57 @@
 """Minimax and alpha-beta search for Pente."""
+import time
+
+WIN_SCORE = 1_000_000
+
+try:
+    from evaluation import evaluate
+except ImportError:          # evaluation.py is not ready yet: dummy for testing
+    def evaluate(state, player):
+        return 0
+
+
+def minimax(state, depth, maximizing, player, stats):
+    """Plain minimax. Returns the value of state from player's point of view.
+    stats["nodes"] counts every position visited."""
+    stats["nodes"] += 1
+
+    if state.is_terminal():
+        w = state.winner()
+        if w == 0:
+            return 0
+        # Prefer faster wins (larger depth left) and slower losses.
+        return WIN_SCORE + depth if w == player else -WIN_SCORE - depth
+    if depth == 0:
+        return evaluate(state, player)
+
+    if maximizing:
+        best = float("-inf")
+        for move in state.get_moves():
+            record = state.apply(move)
+            best = max(best, minimax(state, depth - 1, False, player, stats))
+            state.undo(record)
+        return best
+    else:
+        best = float("inf")
+        for move in state.get_moves():
+            record = state.apply(move)
+            best = min(best, minimax(state, depth - 1, True, player, stats))
+            state.undo(record)
+        return best
+
+
+def best_move(state, depth, use_alphabeta=False, time_limit=None):
+    """Return (move, stats) for the player to move in state.
+    Alpha-beta will be added in the next step."""
+    stats = {"nodes": 0, "pruned": 0, "time": 0.0}
+    start = time.time()
+    player = state.player
+    best_value, chosen = float("-inf"), None
+    for move in state.get_moves():
+        record = state.apply(move)
+        value = minimax(state, depth - 1, False, player, stats)
+        state.undo(record)
+        if value > best_value:
+            best_value, chosen = value, move
+    stats["time"] = time.time() - start
+    return chosen, stats
