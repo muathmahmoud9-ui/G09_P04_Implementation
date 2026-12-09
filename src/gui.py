@@ -1,23 +1,32 @@
 
 import tkinter as tk
 from tkinter import ttk
+from game import GameState, WHITE, BLACK
+from search import best_move
+from concurrent.futures import ThreadPoolExecutor
 
 class PenteGUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Intelligent Pente Player")
         self.root.geometry("1100x750")
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.configure(bg="#141B29")
 
         self.board_size = 19
         self.cell_size = 32
         self.margin = 25
 
-        self.board = [[0 for j in range(19)] for i in range(19)]
-        self.current_player = 1
+        self.state = GameState(self.board_size)
+        self.board = self.state.board
+        self.active_mode = "Human vs Human"
+        self.executor = ThreadPoolExecutor(max_workers=1)
+        self.future = None
+        self.generation = 0
 
+        self.size_choice = tk.IntVar(value=19)
         self.game_mode = tk.StringVar(value="Human vs Human")
-        self.depth = tk.IntVar(value=3)
+        self.depth = tk.IntVar(value=1)
         self.alpha_beta = tk.BooleanVar(value=True)
 
         self.create_interface()
@@ -89,7 +98,7 @@ class PenteGUI:
             fg="white",
             anchor="w"
         )
-        label.pack(fill="x", padx=20, pady=4)
+        label.pack(fill="x", padx=20, pady=2)
 
         return label
 
@@ -109,6 +118,9 @@ class PenteGUI:
             state="readonly"
         )
         mode.pack(fill="x", padx=20, pady=5)
+
+        self.create_label("Board Size")
+        ttk.Combobox(self.panel, textvariable=self.size_choice, values=[9, 13, 19], state="readonly").pack(fill="x", padx=20, pady=3)
 
         self.create_label("Search Depth")
 
@@ -170,7 +182,7 @@ class PenteGUI:
 
         for i in range(self.board_size):
             position = self.margin + i * self.cell_size
-            end = self.margin + 18 * self.cell_size
+            end = self.margin + (self.board_size - 1) * self.cell_size
 
             self.canvas.create_line(
                 self.margin, position, end, position,
@@ -182,8 +194,9 @@ class PenteGUI:
                 fill="#594127"
             )
 
-        for row, col in [(3, 3), (3, 15), (9, 9),
-                         (15, 3), (15, 15)]:
+        mid = self.board_size // 2
+        edge = self.board_size - 4
+        for row, col in [(3, 3), (3, edge), (mid, mid), (edge, 3), (edge, edge)]:
 
             x = self.margin + col * self.cell_size
             y = self.margin + row * self.cell_size
@@ -195,8 +208,8 @@ class PenteGUI:
                 outline=""
             )
 
-        for row in range(19):
-            for col in range(19):
+        for row in range(self.board_size):
+            for col in range(self.board_size):
                 if self.board[row][col] != 0:
                     self.draw_stone(row, col)
 
@@ -210,60 +223,94 @@ class PenteGUI:
             color = "black"
 
         self.canvas.create_oval(
-            x - 13, y - 13,
-            x + 13, y + 13,
+            x - self.cell_size * 0.4, y - self.cell_size * 0.4,
+            x + self.cell_size * 0.4, y + self.cell_size * 0.4,
             fill=color,
             outline="#333333"
         )
 
     def place_stone(self, event):
-        if self.game_mode.get() != "Human vs Human":
-            self.status.config(
-                text="AI Mode is not connected yet",
-                fg="#F87171"
-            )
+        if self.state.is_terminal() or self.is_ai_turn():
             return
-
         col = round((event.x - self.margin) / self.cell_size)
         row = round((event.y - self.margin) / self.cell_size)
-
-        if not (0 <= row < 19 and 0 <= col < 19):
+        try:
+            self.state.apply((row, col))
+        except ValueError as error:
+            self.status.config(text=str(error), fg="#F87171")
             return
+        self.refresh_game()
+        self.schedule_ai()
 
-        if self.board[row][col] != 0:
-            self.status.config(
-                text="Invalid Move: Position Occupied",
-                fg="#F87171"
-            )
-            return
-
-        self.board[row][col] = self.current_player
-
+    def refresh_game(self):
         self.draw_board()
-
-        if self.current_player == 1:
-            self.current_player = 2
-            turn = "Black's Turn"
+        self.white_captures.config(text=f"White: {self.state.captures[WHITE] // 2} / 5")
+        self.black_captures.config(text=f"Black: {self.state.captures[BLACK] // 2} / 5")
+        winner = self.state.winner()
+        if winner == WHITE:
+            text = "White Wins!"
+        elif winner == BLACK:
+            text = "Black Wins!"
+        elif winner == 0:
+            text = "Draw!"
         else:
-            self.current_player = 1
-            turn = "White's Turn"
+            text = "White's Turn" if self.state.player == WHITE else "Black's Turn"
+        self.status.config(text=text, fg="#6EE7B7")
 
-        self.status.config(text=turn, fg="#6EE7B7")
-
-    def new_game(self):
-        self.board = [[0 for j in range(19)] for i in range(19)]
-        self.current_player = 1
-
-        self.status.config(
-            text="White's Turn",
-            fg="#6EE7B7"
+    def is_ai_turn(self):
+        return self.active_mode == "AI vs AI" or (
+            self.active_mode == "Human vs AI" and self.state.player == BLACK
         )
 
-        self.white_captures.config(text="White: 0 / 5")
-        self.black_captures.config(text="Black: 0 / 5")
+    def schedule_ai(self):
+        if self.state.is_terminal() or not self.is_ai_turn():
+            return
+        generation = self.generation
+        self.root.after(150, lambda: self.ai_move(generation))
 
+    def ai_move(self, generation):
+        if generation != self.generation or self.state.is_terminal() or not self.is_ai_turn():
+            return
+        if self.future is not None and not self.future.done():
+            self.root.after(100, lambda: self.ai_move(generation))
+            return
+        self.status.config(text="AI is thinking...")
+        self.future = self.executor.submit(best_move, self.state.copy(), self.depth.get(), self.alpha_beta.get())
+        self.poll_ai(generation, self.future)
+
+    def poll_ai(self, generation, future):
+        if generation != self.generation:
+            return
+        if not future.done():
+            self.root.after(100, lambda: self.poll_ai(generation, future))
+            return
+        try:
+            move, stats = future.result()
+            if move is None:
+                raise ValueError("AI returned no move")
+            self.state.apply(move)
+        except Exception as error:
+            self.status.config(text=f"AI Error: {error}", fg="#F87171")
+            return
+        self.nodes_label.config(text=f"Nodes searched: {stats['nodes']}")
+        self.pruned_label.config(text=f"Nodes pruned: {stats['pruned']}")
+        self.time_label.config(text=f"Search time: {stats['time']:.3f} s")
+        self.refresh_game()
+        self.schedule_ai()
+
+    def new_game(self):
+        self.generation += 1
+        self.board_size = self.size_choice.get()
+        self.cell_size = 576 // (self.board_size - 1)
+        self.state = GameState(self.board_size)
+        self.board = self.state.board
+        self.active_mode = self.game_mode.get()
         self.nodes_label.config(text="Nodes searched: --")
         self.pruned_label.config(text="Nodes pruned: --")
         self.time_label.config(text="Search time: --")
+        self.refresh_game()
+        self.schedule_ai()
 
-        self.draw_board()
+    def close(self):
+        self.executor.shutdown(wait=False, cancel_futures=True)
+        self.root.destroy()
