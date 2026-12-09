@@ -9,6 +9,29 @@ except ImportError:          # evaluation.py is not ready yet: dummy for testing
     def evaluate(state, player):
         return 0
 
+USE_MOVE_ORDERING = True
+
+
+def get_ordered_moves(state):
+    """Candidate moves, best-looking first (if USE_MOVE_ORDERING is on).
+    Each move is scored by the evaluation after playing it."""
+    moves = state.get_moves()
+    if not USE_MOVE_ORDERING:
+        return moves
+    mover = state.player
+    scored = []
+    for move in moves:
+        record = state.apply(move)
+        if state.is_terminal() and state.winner() == mover:
+            score = WIN_SCORE
+        else:
+            score = evaluate(state, mover)
+        state.undo(record)
+        scored.append((score, move))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [move for score, move in scored]
+
+
 
 def minimax(state, depth, maximizing, player, stats):
     """Plain minimax. Returns the value of state from player's point of view.
@@ -52,7 +75,7 @@ def alphabeta(state, depth, alpha, beta, maximizing, player, stats):
     if depth == 0:
         return evaluate(state, player)
 
-    moves = state.get_moves()
+    moves = get_ordered_moves(state)
     if maximizing:
         best = float("-inf")
         for i, move in enumerate(moves):
@@ -82,7 +105,7 @@ def best_move(state, depth, use_alphabeta=True, time_limit=None):
     player = state.player
     best_value, chosen = float("-inf"), None
     alpha, beta = float("-inf"), float("inf")
-    for move in state.get_moves():
+    for move in get_ordered_moves(state):
         record = state.apply(move)
         if use_alphabeta:
             value = alphabeta(state, depth - 1, alpha, beta, False, player, stats)
