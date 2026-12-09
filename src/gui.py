@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import csv
 import time
-from match import make_ai, play_game
+from match import play_game
 from evaluation import WEIGHTS
 from threading import Event
 from queue import Queue, Empty
@@ -34,6 +34,7 @@ class PenteGUI:
         self.size_choice = tk.IntVar(value=19)
         self.game_mode = tk.StringVar(value="Human vs Human")
         self.depth = tk.IntVar(value=1)
+        self.time_limit = tk.StringVar(value="Unlimited")
         self.alpha_beta = tk.BooleanVar(value=True)
 
         self.comparison_window = None
@@ -145,7 +146,7 @@ class PenteGUI:
         window = tk.Toplevel(self.root)
         self.match_window = window
         window.title("AI Match Runner")
-        window.geometry("680x550")
+        window.geometry("680x590")
         window.configure(bg="#141B29")
         tk.Label(window, text="AI MATCH RUNNER", font=("Arial", 20, "bold"), bg="#141B29", fg="white").pack(pady=12)
         settings = tk.Frame(window, bg="#202B3C", padx=15, pady=12)
@@ -156,11 +157,13 @@ class PenteGUI:
         db = tk.IntVar(value=1)
         size = tk.IntVar(value=9)
         games = tk.IntVar(value=2)
+        limit = tk.StringVar(value=self.time_limit.get())
         algorithms = ["Minimax", "Alpha-Beta", "Random", "Greedy"]
         for i, (label, var, values) in enumerate([
             ("Player A", a, algorithms), ("Depth A", da, [1, 2, 3]),
             ("Player B", b, algorithms), ("Depth B", db, [1, 2, 3]),
-            ("Board Size", size, [9, 13, 19]), ("Games", games, [1, 2, 5, 10, 20])]):
+            ("Board Size", size, [9, 13, 19]), ("Games", games, [1, 2, 5, 10, 20]),
+            ("Time / Move (s)", limit, ["Unlimited", "1", "3", "5", "10"]) ]):
             row, col = divmod(i, 2)
             tk.Label(settings, text=label, bg="#202B3C", fg="white").grid(row=row, column=col*2, padx=5, pady=6, sticky="w")
             ttk.Combobox(settings, textvariable=var, values=values, state="readonly", width=13).grid(row=row, column=col*2+1, padx=5, pady=6)
@@ -174,18 +177,18 @@ class PenteGUI:
         updates = Queue()
         window.protocol("WM_DELETE_WINDOW", lambda: (self.match_cancel.set(), window.destroy()))
 
-        def player(name, depth):
+        def player(name, depth, seconds):
             if name == "Random":
                 return random_move
             if name == "Greedy":
                 return greedy_move
-            return make_ai(depth, name == "Alpha-Beta")
+            return lambda state: best_move(state, depth, name == "Alpha-Beta", seconds)[0]
 
         def run():
             if self.active_mode != "Human vs Human" or (self.future is not None and not self.future.done()):
                 messagebox.showwarning("Matches", "Select Human vs Human, start a new game and wait for any search to finish.", parent=window)
                 return
-            config = {"player_a": a.get(), "depth_a": da.get(), "player_b": b.get(), "depth_b": db.get(), "board_size": size.get(), "games": games.get()}
+            config = {"player_a": a.get(), "depth_a": da.get(), "player_b": b.get(), "depth_b": db.get(), "board_size": size.get(), "games": games.get(), "time_limit_seconds": limit.get()}
             if any(config[k] >= 2 and config[p] in ("Minimax", "Alpha-Beta") for k, p in [("depth_a", "player_a"), ("depth_b", "player_b")]):
                 if not messagebox.askyesno("Matches", "Higher depths may take a long time. Continue?", parent=window):
                     return
@@ -203,8 +206,9 @@ class PenteGUI:
             result_label.config(text="A Wins: --     Draws: --     B Wins: --")
             def work():
                 start = time.perf_counter()
-                pa = player(config["player_a"], config["depth_a"])
-                pb = player(config["player_b"], config["depth_b"])
+                seconds = self.parse_limit(config["time_limit_seconds"])
+                pa = player(config["player_a"], config["depth_a"], seconds)
+                pb = player(config["player_b"], config["depth_b"], seconds)
                 result = {"a_wins": 0, "b_wins": 0, "draws": 0}
                 completed = 0
                 for i in range(config["games"]):
@@ -309,6 +313,7 @@ class PenteGUI:
                 messagebox.showwarning("Comparison", "Wait for the current search to finish.", parent=window)
                 return
             depth = self.depth.get()
+            seconds = self.parse_limit(self.time_limit.get())
             if depth >= 3 and not messagebox.askyesno("Comparison", "Minimax at this depth may take a long time. Continue?", parent=window):
                 return
             snapshot = self.state.copy()
@@ -318,7 +323,7 @@ class PenteGUI:
             for label in labels:
                 label.config(text="Searching...")
             def compare():
-                return (best_move(snapshot.copy(), depth, False), best_move(snapshot.copy(), depth, True))
+                return (best_move(snapshot.copy(), depth, False, seconds), best_move(snapshot.copy(), depth, True, seconds))
             future = self.executor.submit(compare)
             self.future = future
             def poll():
@@ -335,7 +340,7 @@ class PenteGUI:
                     a, b = results[0][1], results[1][1]
                     reduction = 100 * (1 - b['nodes'] / a['nodes']) if a['nodes'] else 0
                     speedup = f"{a['time'] / b['time']:.2f}x" if b['time'] > 0 else "N/A"
-                    summary.config(text=f"Node reduction: {reduction:.1f}% | Speedup: {speedup}")
+                    summary.config(text="Time limit reached; incomplete search comparison." if a.get("timed_out") or b.get("timed_out") else f"Node reduction: {reduction:.1f}% | Speedup: {speedup}")
                 except Exception as error:
                     summary.config(text=f"Error: {error}")
             poll()
@@ -356,6 +361,10 @@ class PenteGUI:
         label.pack(fill="x", padx=20, pady=2)
 
         return label
+
+    @staticmethod
+    def parse_limit(value):
+        return None if value == "Unlimited" else float(value)
 
     def create_settings(self):
         self.create_label("GAME SETTINGS", 15, True)
@@ -385,7 +394,11 @@ class PenteGUI:
             values=[1, 2, 3, 4, 5],
             state="readonly"
         )
-        depth_box.pack(fill="x", padx=20, pady=5)
+        depth_box.pack(fill="x", padx=20, pady=2)
+        limit_row = tk.Frame(self.panel, bg="#202B3C")
+        limit_row.pack(fill="x", padx=20, pady=2)
+        tk.Label(limit_row, text="Time / Move (s)", bg="#202B3C", fg="white").pack(side="left")
+        ttk.Combobox(limit_row, textvariable=self.time_limit, values=["Unlimited", "1", "3", "5", "10"], state="readonly", width=11).pack(side="right")
 
         tk.Checkbutton(
             self.panel,
@@ -399,7 +412,7 @@ class PenteGUI:
         ).pack(anchor="w", padx=15, pady=8)
 
         ttk.Separator(self.panel).pack(
-            fill="x", padx=20, pady=10
+            fill="x", padx=20, pady=5
         )
 
     def create_capture_panel(self):
@@ -414,7 +427,7 @@ class PenteGUI:
         )
 
         ttk.Separator(self.panel).pack(
-            fill="x", padx=20, pady=10
+            fill="x", padx=20, pady=5
         )
 
     def create_statistics(self):
@@ -530,7 +543,7 @@ class PenteGUI:
             self.root.after(100, lambda: self.ai_move(generation))
             return
         self.status.config(text="AI is thinking...")
-        self.future = self.executor.submit(best_move, self.state.copy(), self.depth.get(), self.alpha_beta.get())
+        self.future = self.executor.submit(best_move, self.state.copy(), self.depth.get(), self.alpha_beta.get(), self.parse_limit(self.time_limit.get()))
         self.poll_ai(generation, self.future)
 
     def poll_ai(self, generation, future):
@@ -549,7 +562,7 @@ class PenteGUI:
             return
         self.nodes_label.config(text=f"Nodes searched: {stats['nodes']}")
         self.pruned_label.config(text=f"Nodes pruned: {stats['pruned']}")
-        self.time_label.config(text=f"Search time: {stats['time']:.3f} s")
+        self.time_label.config(text=f"Search time: {stats['time']:.3f} s" + (" (limit)" if stats.get("timed_out") else ""))
         self.refresh_game()
         self.schedule_ai()
 
