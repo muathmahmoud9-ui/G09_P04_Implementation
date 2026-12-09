@@ -1,6 +1,10 @@
 
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
+import csv
+import time
+from match import make_ai, play_match
+from players import random_move, greedy_move
 from game import GameState, WHITE, BLACK
 from search import best_move
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +34,7 @@ class PenteGUI:
         self.alpha_beta = tk.BooleanVar(value=True)
 
         self.comparison_window = None
+        self.match_window = None
         self.create_interface()
         self.draw_board()
 
@@ -86,9 +91,105 @@ class PenteGUI:
             bg="#3977C2",
             fg="white",
             command=self.new_game
-        ).pack(fill="x", padx=20, pady=15)
+        ).pack(fill="x", padx=20, pady=5)
 
         tk.Button(self.panel, text="Compare Algorithms", font=("Arial", 11, "bold"), bg="#3977C2", fg="white", command=self.open_comparison).pack(fill="x", padx=20, pady=2)
+
+        tk.Button(self.panel, text="Run AI Matches", font=("Arial", 11, "bold"), bg="#3977C2", fg="white", command=self.open_matches).pack(fill="x", padx=20, pady=2)
+
+    def open_matches(self):
+        if self.match_window is not None and self.match_window.winfo_exists():
+            self.match_window.lift()
+            return
+        window = tk.Toplevel(self.root)
+        self.match_window = window
+        window.title("AI Match Runner")
+        window.geometry("680x490")
+        window.configure(bg="#141B29")
+        tk.Label(window, text="AI MATCH RUNNER", font=("Arial", 20, "bold"), bg="#141B29", fg="white").pack(pady=12)
+        settings = tk.Frame(window, bg="#202B3C", padx=15, pady=12)
+        settings.pack(fill="x", padx=20)
+        a = tk.StringVar(value="Alpha-Beta")
+        b = tk.StringVar(value="Random")
+        da = tk.IntVar(value=1)
+        db = tk.IntVar(value=1)
+        size = tk.IntVar(value=9)
+        games = tk.IntVar(value=2)
+        algorithms = ["Minimax", "Alpha-Beta", "Random", "Greedy"]
+        for i, (label, var, values) in enumerate([
+            ("Player A", a, algorithms), ("Depth A", da, [1, 2, 3]),
+            ("Player B", b, algorithms), ("Depth B", db, [1, 2, 3]),
+            ("Board Size", size, [9, 13, 19]), ("Games", games, [1, 2, 5, 10, 20])]):
+            row, col = divmod(i, 2)
+            tk.Label(settings, text=label, bg="#202B3C", fg="white").grid(row=row, column=col*2, padx=5, pady=6, sticky="w")
+            ttk.Combobox(settings, textvariable=var, values=values, state="readonly", width=13).grid(row=row, column=col*2+1, padx=5, pady=6)
+        result_label = tk.Label(window, text="A Wins: --     Draws: --     B Wins: --", font=("Arial", 15, "bold"), bg="#141B29", fg="#6EE7B7")
+        result_label.pack(pady=18)
+        status = tk.Label(window, text="Players alternate who starts. Depth applies to search players only.", bg="#141B29", fg="white", wraplength=630)
+        status.pack(pady=5)
+        saved = {}
+
+        def player(name, depth):
+            if name == "Random":
+                return random_move
+            if name == "Greedy":
+                return greedy_move
+            return make_ai(depth, name == "Alpha-Beta")
+
+        def run():
+            if self.active_mode != "Human vs Human" or (self.future is not None and not self.future.done()):
+                messagebox.showwarning("Matches", "Select Human vs Human, start a new game and wait for any search to finish.", parent=window)
+                return
+            config = {"player_a": a.get(), "depth_a": da.get(), "player_b": b.get(), "depth_b": db.get(), "board_size": size.get(), "games": games.get()}
+            if any(config[k] >= 2 and config[p] in ("Minimax", "Alpha-Beta") for k, p in [("depth_a", "player_a"), ("depth_b", "player_b")]):
+                if not messagebox.askyesno("Matches", "Higher depths may take a long time. Continue?", parent=window):
+                    return
+            saved.clear()
+            run_button.config(state="disabled")
+            export_button.config(state="disabled")
+            status.config(text="Running matches... Please wait.")
+            result_label.config(text="A Wins: --     Draws: --     B Wins: --")
+            def work():
+                start = time.perf_counter()
+                result = play_match(player(config["player_a"], config["depth_a"]), player(config["player_b"], config["depth_b"]), config["games"], config["board_size"])
+                return {**config, **result, "time_seconds": round(time.perf_counter() - start, 4)}
+            future = self.executor.submit(work)
+            self.future = future
+            def poll():
+                if not window.winfo_exists():
+                    return
+                if not future.done():
+                    window.after(100, poll)
+                    return
+                run_button.config(state="normal")
+                try:
+                    saved.update(future.result())
+                    result_label.config(text=f"A Wins: {saved['a_wins']}     Draws: {saved['draws']}     B Wins: {saved['b_wins']}")
+                    status.config(text=f"Completed {saved['games']} games in {saved['time_seconds']:.3f} s. Draws include move-limit games.")
+                    export_button.config(state="normal")
+                except Exception as error:
+                    status.config(text=f"Error: {error}")
+            poll()
+
+        def export():
+            if not saved:
+                return
+            path = filedialog.asksaveasfilename(parent=window, defaultextension=".csv", filetypes=[("CSV files", "*.csv")], initialfile="match_results.csv")
+            if not path:
+                return
+            try:
+                with open(path, "w", newline="", encoding="utf-8") as file:
+                    writer = csv.DictWriter(file, fieldnames=list(saved))
+                    writer.writeheader()
+                    writer.writerow(saved)
+                messagebox.showinfo("Export", "Results saved successfully.", parent=window)
+            except OSError as error:
+                messagebox.showerror("Export", str(error), parent=window)
+
+        run_button = tk.Button(window, text="Run Matches", command=run, bg="#3977C2", fg="white", font=("Arial", 12, "bold"))
+        run_button.pack(fill="x", padx=20, pady=8)
+        export_button = tk.Button(window, text="Export CSV", command=export, state="disabled", bg="#3977C2", fg="white", font=("Arial", 12, "bold"))
+        export_button.pack(fill="x", padx=20, pady=5)
 
     def open_comparison(self):
         if self.comparison_window is not None and self.comparison_window.winfo_exists():
