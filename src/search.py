@@ -12,15 +12,27 @@ except ImportError:          # evaluation.py is not ready yet: dummy for testing
 USE_MOVE_ORDERING = True
 
 
-def get_ordered_moves(state):
+class SearchTimeout(Exception):
+    """Raised when the search deadline is reached."""
+
+
+def check_time(deadline):
+    """Stop search when its optional deadline expires."""
+    if deadline is not None and time.perf_counter() >= deadline:
+        raise SearchTimeout()
+
+
+def get_ordered_moves(state, deadline=None):
     """Candidate moves, best-looking first (if USE_MOVE_ORDERING is on).
     Each move is scored by the evaluation after playing it."""
+    check_time(deadline)
     moves = state.get_moves()
     if not USE_MOVE_ORDERING:
         return moves
     mover = state.player
     scored = []
     for move in moves:
+        check_time(deadline)
         record = state.apply(move)
         if state.is_terminal() and state.winner() == mover:
             score = WIN_SCORE
@@ -33,9 +45,10 @@ def get_ordered_moves(state):
 
 
 
-def minimax(state, depth, maximizing, player, stats):
+def minimax(state, depth, maximizing, player, stats, deadline=None):
     """Plain minimax. Returns the value of state from player's point of view.
     stats["nodes"] counts every position visited."""
+    check_time(deadline)
     stats["nodes"] += 1
 
     if state.is_terminal():
@@ -51,20 +64,25 @@ def minimax(state, depth, maximizing, player, stats):
         best = float("-inf")
         for move in state.get_moves():
             record = state.apply(move)
-            best = max(best, minimax(state, depth - 1, False, player, stats))
-            state.undo(record)
+            try:
+                best = max(best, minimax(state, depth - 1, False, player, stats, deadline))
+            finally:
+                state.undo(record)
         return best
     else:
         best = float("inf")
         for move in state.get_moves():
             record = state.apply(move)
-            best = min(best, minimax(state, depth - 1, True, player, stats))
-            state.undo(record)
+            try:
+                best = min(best, minimax(state, depth - 1, True, player, stats, deadline))
+            finally:
+                state.undo(record)
         return best
 
-def alphabeta(state, depth, alpha, beta, maximizing, player, stats):
+def alphabeta(state, depth, alpha, beta, maximizing, player, stats, deadline=None):
     """Minimax with alpha-beta pruning. Same value as minimax, fewer nodes.
     stats["pruned"] counts the sibling moves skipped by cut-offs."""
+    check_time(deadline)
     stats["nodes"] += 1
 
     if state.is_terminal():
@@ -75,13 +93,15 @@ def alphabeta(state, depth, alpha, beta, maximizing, player, stats):
     if depth == 0:
         return evaluate(state, player)
 
-    moves = get_ordered_moves(state)
+    moves = get_ordered_moves(state, deadline)
     if maximizing:
         best = float("-inf")
         for i, move in enumerate(moves):
             record = state.apply(move)
-            best = max(best, alphabeta(state, depth - 1, alpha, beta, False, player, stats))
-            state.undo(record)
+            try:
+                best = max(best, alphabeta(state, depth - 1, alpha, beta, False, player, stats, deadline))
+            finally:
+                state.undo(record)
             alpha = max(alpha, best)
             if alpha >= beta:                       # beta cut-off
                 stats["pruned"] += len(moves) - i - 1
@@ -91,29 +111,49 @@ def alphabeta(state, depth, alpha, beta, maximizing, player, stats):
         best = float("inf")
         for i, move in enumerate(moves):
             record = state.apply(move)
-            best = min(best, alphabeta(state, depth - 1, alpha, beta, True, player, stats))
-            state.undo(record)
+            try:
+                best = min(best, alphabeta(state, depth - 1, alpha, beta, True, player, stats, deadline))
+            finally:
+                state.undo(record)
             beta = min(beta, best)
             if alpha >= beta:                       # alpha cut-off
                 stats["pruned"] += len(moves) - i - 1
                 break
         return best
 def best_move(state, depth, use_alphabeta=True, time_limit=None):
-    """Return (move, stats) for the player to move in state."""
-    stats = {"nodes": 0, "pruned": 0, "time": 0.0}
-    start = time.time()
+    """Return a legal move and search statistics, respecting an optional deadline."""
+    if depth < 1:
+        raise ValueError("Depth must be at least 1")
+    if time_limit is not None and time_limit <= 0:
+        raise ValueError("Time limit must be positive")
+    start = time.perf_counter()
+    deadline = None if time_limit is None else start + time_limit
+    stats = {"nodes": 0, "pruned": 0, "time": 0.0, "timed_out": False}
+    if state.is_terminal():
+        return None, stats
+    candidates = state.get_moves()
+    chosen = candidates[0] if candidates else None
     player = state.player
-    best_value, chosen = float("-inf"), None
+    best_value = float("-inf")
     alpha, beta = float("-inf"), float("inf")
-    for move in get_ordered_moves(state):
-        record = state.apply(move)
-        if use_alphabeta:
-            value = alphabeta(state, depth - 1, alpha, beta, False, player, stats)
-            alpha = max(alpha, value)
-        else:
-            value = minimax(state, depth - 1, False, player, stats)
-        state.undo(record)
-        if value > best_value:
-            best_value, chosen = value, move
-    stats["time"] = time.time() - start
+    try:
+        moves = get_ordered_moves(state, deadline)
+        if moves:
+            chosen = moves[0]
+        for move in moves:
+            check_time(deadline)
+            record = state.apply(move)
+            try:
+                if use_alphabeta:
+                    value = alphabeta(state, depth - 1, alpha, beta, False, player, stats, deadline)
+                    alpha = max(alpha, value)
+                else:
+                    value = minimax(state, depth - 1, False, player, stats, deadline)
+            finally:
+                state.undo(record)
+            if value > best_value:
+                best_value, chosen = value, move
+    except SearchTimeout:
+        stats["timed_out"] = True
+    stats["time"] = time.perf_counter() - start
     return chosen, stats
