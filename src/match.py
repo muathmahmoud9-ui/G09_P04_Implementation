@@ -18,10 +18,15 @@ def play_game(white_player, black_player, size=9, max_moves=None):
     for turn in range(limit):
         if state.is_terminal():
             break
-        mover = white_player if state.player == WHITE else black_player
+        if state.player == WHITE:
+            mover = white_player
+        else:
+            mover = black_player
         state.apply(mover(state))
     w = state.winner()
-    return 0 if w is None else w
+    if w is None:
+        return 0
+    return w
 
 
 def play_match(player_a, player_b, n_games, size=9):
@@ -30,7 +35,10 @@ def play_match(player_a, player_b, n_games, size=9):
     result = {"a_wins": 0, "b_wins": 0, "draws": 0}
     for i in range(n_games):
         a_is_white = (i % 2 == 0)
-        white, black = (player_a, player_b) if a_is_white else (player_b, player_a)
+        if a_is_white:
+            white, black = player_a, player_b
+        else:
+            white, black = player_b, player_a
         w = play_game(white, black, size)
         if w == 0:
             result["draws"] += 1
