@@ -1,0 +1,13 @@
+board_size,algorithm,opponent,depth,games,wins,losses,draws,win_rate,time_seconds
+9,Minimax,Random,2,10,10,0,0,100.0,3.734972
+9,Minimax,Greedy,2,10,10,0,0,100.0,9.817028
+9,Alpha-Beta,Random,2,10,10,0,0,100.0,3.800852
+9,Alpha-Beta,Greedy,2,10,10,0,0,100.0,10.207585
+13,Minimax,Random,2,10,10,0,0,100.0,7.942452
+13,Minimax,Greedy,2,10,10,0,0,100.0,9.988339
+13,Alpha-Beta,Random,2,10,10,0,0,100.0,8.201235
+13,Alpha-Beta,Greedy,2,10,10,0,0,100.0,10.387664
+19,Minimax,Random,2,10,10,0,0,100.0,10.866278
+19,Minimax,Greedy,2,10,10,0,0,100.0,13.399078
+19,Alpha-Beta,Random,2,10,10,0,0,100.0,10.99598
+19,Alpha-Beta,Greedy,2,10,10,0,0,100.0,13.792755
