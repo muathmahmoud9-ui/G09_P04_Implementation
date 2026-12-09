@@ -17,7 +17,10 @@ def _pattern_value(length, open_ends):
     if open_ends == 0 or length < 2:
         return 0
     kind = {2: "two", 3: "three", 4: "four"}[length]
-    suffix = "open" if open_ends == 2 else "half"
+    if open_ends == 2:
+        suffix = "open"
+    else:
+        suffix = "half"
     return WEIGHTS[kind + "_" + suffix]
 
 
@@ -49,7 +52,10 @@ def _line_score(state, colour):
 
 def evaluate(state, player):
     """Score the position from `player`'s point of view (higher is better)."""
-    opp = BLACK if player == WHITE else WHITE
+    if player == WHITE:
+        opp = BLACK
+    else:
+        opp = WHITE
     score = _line_score(state, player) - _line_score(state, opp)
     score += WEIGHTS["capture"] * (state.captures[player] - state.captures[opp])
     return score

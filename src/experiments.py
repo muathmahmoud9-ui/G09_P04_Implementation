@@ -105,10 +105,10 @@ def run_experiments():
                             "board_size": size,
                             "depth": depth,
                             "algorithm": name,
-                            "run": run,
-                            **result
+                            "run": run
                         }
 
+                        row.update(result)
                         writer.writerow(row)
                         file.flush()
 
