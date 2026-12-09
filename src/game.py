@@ -53,3 +53,84 @@ class GameState:
                             if self.in_bounds(nr, nc) and self.board[nr][nc] == EMPTY:
                                 moves.add((nr, nc))
         return sorted(moves)
+
+    def apply(self, move):
+        """Place a stone for the current player, remove captured pairs and
+        switch player. Returns a record that undo() can use."""
+        r, c = move
+        if not self.in_bounds(r, c):
+            raise ValueError("Move is outside the board")
+        if self.board[r][c] != EMPTY:
+            raise ValueError("That square is already occupied")
+
+        me = self.player
+        opp = BLACK if me == WHITE else WHITE
+        self.board[r][c] = me
+        self.stones += 1
+
+        # Capture: me, opp, opp, me in a straight line, with the new stone first.
+        captured = []
+        for dr, dc in ALL_DIRS:
+            r1, c1 = r + dr, c + dc
+            r2, c2 = r + 2 * dr, c + 2 * dc
+            r3, c3 = r + 3 * dr, c + 3 * dc
+            if (self.in_bounds(r3, c3)
+                    and self.board[r1][c1] == opp
+                    and self.board[r2][c2] == opp
+                    and self.board[r3][c3] == me):
+                self.board[r1][c1] = EMPTY
+                self.board[r2][c2] = EMPTY
+                captured.extend([(r1, c1), (r2, c2)])
+
+        self.captures[me] += len(captured)
+        self.stones -= len(captured)
+        record = (move, me, captured, self.last_move)
+        self.last_move = move
+        self.player = opp
+        return record
+
+    def undo(self, record):
+        """Restore the exact state before the apply() that made this record."""
+        move, me, captured, prev_last = record
+        opp = BLACK if me == WHITE else WHITE
+        r, c = move
+        self.board[r][c] = EMPTY
+        self.stones -= 1
+        for (cr, cc) in captured:
+            self.board[cr][cc] = opp
+        self.stones += len(captured)
+        self.captures[me] -= len(captured)
+        self.last_move = prev_last
+        self.player = me
+
+    def _five_in_a_row(self, r, c):
+        """True if the stone at (r, c) is part of a line of 5 or more."""
+        colour = self.board[r][c]
+        for dr, dc in LINE_DIRS:
+            count = 1
+            for sign in (1, -1):
+                nr, nc = r + sign * dr, c + sign * dc
+                while self.in_bounds(nr, nc) and self.board[nr][nc] == colour:
+                    count += 1
+                    nr += sign * dr
+                    nc += sign * dc
+            if count >= 5:
+                return True
+        return False
+
+    def winner(self):
+        """Return 1 (White), 2 (Black), 0 (draw) or None (game not over)."""
+        for p in (WHITE, BLACK):
+            if self.captures[p] >= 10:          # 10 stones = 5 pairs
+                return p
+        if self.last_move is not None:
+            r, c = self.last_move
+            if self._five_in_a_row(r, c):
+                return self.board[r][c]
+        if self.stones == self.size * self.size:
+            return 0
+        return None
+
+    def is_terminal(self):
+        """True if the game is over."""
+        return self.winner() is not None    
