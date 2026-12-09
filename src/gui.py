@@ -3,7 +3,10 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import csv
 import time
-from match import make_ai, play_match
+from match import make_ai, play_game
+from evaluation import WEIGHTS
+from threading import Event
+from queue import Queue, Empty
 from players import random_move, greedy_move
 from game import GameState, WHITE, BLACK
 from search import best_move
@@ -35,6 +38,8 @@ class PenteGUI:
 
         self.comparison_window = None
         self.match_window = None
+        self.match_cancel = Event()
+        self.default_weights = dict(WEIGHTS)
         self.create_interface()
         self.draw_board()
 
@@ -97,6 +102,42 @@ class PenteGUI:
 
         tk.Button(self.panel, text="Run AI Matches", font=("Arial", 11, "bold"), bg="#3977C2", fg="white", command=self.open_matches).pack(fill="x", padx=20, pady=2)
 
+        tk.Button(self.panel, text="Heuristic Weights", font=("Arial", 11, "bold"), bg="#3977C2", fg="white", command=self.open_weights).pack(fill="x", padx=20, pady=2)
+
+    def open_weights(self):
+        window = tk.Toplevel(self.root)
+        window.title("Heuristic Weights")
+        window.configure(bg="#141B29")
+        entries = {}
+        for i, (key, value) in enumerate(WEIGHTS.items()):
+            tk.Label(window, text=key.replace("_", " ").title(), bg="#141B29", fg="white").grid(row=i, column=0, padx=15, pady=5, sticky="w")
+            entry = ttk.Entry(window)
+            entry.insert(0, str(value))
+            entry.grid(row=i, column=1, padx=15, pady=5)
+            entries[key] = entry
+
+        def apply():
+            if self.future is not None and not self.future.done():
+                messagebox.showwarning("Weights", "Wait for the current search or matches to finish.", parent=window)
+                return
+            try:
+                values = {key: int(entry.get()) for key, entry in entries.items()}
+                if any(not 0 <= v <= 100000 for v in values.values()):
+                    raise ValueError()
+            except ValueError:
+                messagebox.showerror("Weights", "Enter whole numbers from 0 to 100000.", parent=window)
+                return
+            WEIGHTS.update(values)
+            window.destroy()
+
+        def reset():
+            for key, entry in entries.items():
+                entry.delete(0, tk.END)
+                entry.insert(0, str(self.default_weights[key]))
+
+        tk.Button(window, text="Reset Defaults", command=reset).grid(row=len(entries), column=0, padx=10, pady=10)
+        tk.Button(window, text="Apply", command=apply).grid(row=len(entries), column=1, padx=10, pady=10)
+
     def open_matches(self):
         if self.match_window is not None and self.match_window.winfo_exists():
             self.match_window.lift()
@@ -104,7 +145,7 @@ class PenteGUI:
         window = tk.Toplevel(self.root)
         self.match_window = window
         window.title("AI Match Runner")
-        window.geometry("680x490")
+        window.geometry("680x550")
         window.configure(bg="#141B29")
         tk.Label(window, text="AI MATCH RUNNER", font=("Arial", 20, "bold"), bg="#141B29", fg="white").pack(pady=12)
         settings = tk.Frame(window, bg="#202B3C", padx=15, pady=12)
@@ -128,6 +169,10 @@ class PenteGUI:
         status = tk.Label(window, text="Players alternate who starts. Depth applies to search players only.", bg="#141B29", fg="white", wraplength=630)
         status.pack(pady=5)
         saved = {}
+        progress = ttk.Progressbar(window, mode="determinate")
+        progress.pack(fill="x", padx=20, pady=5)
+        updates = Queue()
+        window.protocol("WM_DELETE_WINDOW", lambda: (self.match_cancel.set(), window.destroy()))
 
         def player(name, depth):
             if name == "Random":
@@ -144,6 +189,13 @@ class PenteGUI:
             if any(config[k] >= 2 and config[p] in ("Minimax", "Alpha-Beta") for k, p in [("depth_a", "player_a"), ("depth_b", "player_b")]):
                 if not messagebox.askyesno("Matches", "Higher depths may take a long time. Continue?", parent=window):
                     return
+            if self.future is not None and not self.future.done():
+                messagebox.showwarning("Matches", "Wait for the current task to finish.", parent=window)
+                return
+            self.match_cancel = Event()
+            cancel = self.match_cancel
+            progress.config(maximum=config["games"], value=0)
+            cancel_button.config(state="normal")
             saved.clear()
             run_button.config(state="disabled")
             export_button.config(state="disabled")
@@ -151,21 +203,44 @@ class PenteGUI:
             result_label.config(text="A Wins: --     Draws: --     B Wins: --")
             def work():
                 start = time.perf_counter()
-                result = play_match(player(config["player_a"], config["depth_a"]), player(config["player_b"], config["depth_b"]), config["games"], config["board_size"])
-                return {**config, **result, "time_seconds": round(time.perf_counter() - start, 4)}
+                pa = player(config["player_a"], config["depth_a"])
+                pb = player(config["player_b"], config["depth_b"])
+                result = {"a_wins": 0, "b_wins": 0, "draws": 0}
+                completed = 0
+                for i in range(config["games"]):
+                    if cancel.is_set():
+                        break
+                    a_white = i % 2 == 0
+                    white, black = (pa, pb) if a_white else (pb, pa)
+                    winner = play_game(white, black, config["board_size"])
+                    key = "draws" if winner == 0 else "a_wins" if (winner == WHITE) == a_white else "b_wins"
+                    result[key] += 1
+                    completed += 1
+                    updates.put((completed, dict(result)))
+                return {**config, **result, "completed_games": completed, "cancelled": completed < config["games"], "time_seconds": round(time.perf_counter() - start, 4), **{f"weight_{k}": v for k, v in WEIGHTS.items()}}
             future = self.executor.submit(work)
             self.future = future
             def poll():
                 if not window.winfo_exists():
                     return
+                try:
+                    while True:
+                        count, result = updates.get_nowait()
+                        progress.config(value=count)
+                        result_label.config(text=f"A Wins: {result['a_wins']}     Draws: {result['draws']}     B Wins: {result['b_wins']}")
+                        if not cancel.is_set():
+                            status.config(text=f"Completed {count} of {config['games']} games")
+                except Empty:
+                    pass
                 if not future.done():
                     window.after(100, poll)
                     return
                 run_button.config(state="normal")
+                cancel_button.config(state="disabled")
                 try:
                     saved.update(future.result())
                     result_label.config(text=f"A Wins: {saved['a_wins']}     Draws: {saved['draws']}     B Wins: {saved['b_wins']}")
-                    status.config(text=f"Completed {saved['games']} games in {saved['time_seconds']:.3f} s. Draws include move-limit games.")
+                    status.config(text=f"Completed {saved['completed_games']} of {saved['games']} games in {saved['time_seconds']:.3f} s. Draws include move-limit games.")
                     export_button.config(state="normal")
                 except Exception as error:
                     status.config(text=f"Error: {error}")
@@ -188,6 +263,13 @@ class PenteGUI:
 
         run_button = tk.Button(window, text="Run Matches", command=run, bg="#3977C2", fg="white", font=("Arial", 12, "bold"))
         run_button.pack(fill="x", padx=20, pady=8)
+        def stop():
+            self.match_cancel.set()
+            status.config(text="Stopping after the current game...")
+            cancel_button.config(state="disabled")
+
+        cancel_button = tk.Button(window, text="Cancel", command=stop, state="disabled")
+        cancel_button.pack(fill="x", padx=20, pady=3)
         export_button = tk.Button(window, text="Export CSV", command=export, state="disabled", bg="#3977C2", fg="white", font=("Arial", 12, "bold"))
         export_button.pack(fill="x", padx=20, pady=5)
 
@@ -485,5 +567,6 @@ class PenteGUI:
         self.schedule_ai()
 
     def close(self):
+        self.match_cancel.set()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
