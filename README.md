@@ -1,4 +1,3 @@
-
 # Intelligent Pente Player
 
 ## Project Information
@@ -31,7 +30,8 @@ an AI player and compare the performance of search algorithms.
 - AI vs AI mode.
 - Adjustable board sizes: 9x9, 13x13, and 19x19.
 - Adjustable search depth.
-- Minimax and Alpha-Beta Pruning.
+- Optional per-move time limit (Unlimited, 1, 3, 5 or 10 seconds).
+- Minimax and Alpha-Beta Pruning (with move ordering).
 - Random and Greedy AI players for match experiments.
 - Adjustable heuristic weights.
 - Search statistics: nodes, pruned branches, and execution time.
@@ -43,8 +43,10 @@ an AI player and compare the performance of search algorithms.
 ## Requirements
 
 - Python 3.12 or a compatible newer version.
-- Tkinter.
-- No external Python packages are required for the core application.
+- Tkinter (included with the standard Python installer on Windows).
+- No external Python packages are required to run the game.
+- matplotlib 3.11.2 is needed only to regenerate the experiment graphs.
+  Install it with: `pip install -r requirements.txt`
 
 ## How to Run
 
@@ -52,21 +54,34 @@ Open the project folder in a terminal and run:
 
     python src/main.py
 
-Alternatively, on Windows:
+On Windows the Python launcher also works:
 
-    py -3.12 src/main.py
+    py src/main.py
 
 ## How to Use
 
 1. Select the game mode.
 2. Select the board size.
-3. Choose the search depth.
+3. Choose the search depth and, optionally, a time limit per move.
 4. Enable or disable Alpha-Beta Pruning.
 5. Click New Game.
 6. Click a board intersection to place a stone.
 7. Use Compare Algorithms to compare search performance.
 8. Use Run AI Matches to run multiple matches.
 9. Export match results using Export CSV.
+
+See UserManual.pdf for every GUI feature with screenshots.
+
+## Reproducing the Experiments
+
+Run these from the project folder (each takes roughly one to three minutes):
+
+    python src/experiments.py
+    python src/match_experiments.py
+    python src/generate_graphs.py
+
+The first two write search_results.csv and win_rate_results.csv to data/.
+The third writes final_statistics.csv and the graphs to data/ and data/graphs/.
 
 ## Project Structure
 
@@ -79,7 +94,15 @@ Alternatively, on Windows:
     |   |-- search.py
     |   |-- players.py
     |   |-- match.py
+    |   |-- experiments.py
+    |   |-- match_experiments.py
+    |   |-- generate_graphs.py
     |   |-- test_game.py
+    |-- data/
+    |   |-- search_results.csv
+    |   |-- win_rate_results.csv
+    |   |-- final_statistics.csv
+    |   |-- graphs/
     |-- README.md
     |-- CONTRACT.md
     |-- requirements.txt
@@ -95,7 +118,8 @@ To run the game rule tests:
 ## Current Limitations
 
 - High search depths may require long execution times.
-- Search time limits are not implemented in the current search module.
+- The time limit is cooperative: a search stops at its next check, so a
+  move may finish slightly after the deadline.
 - Match cancellation takes effect after the current game finishes.
 
 ## Team Contributions
