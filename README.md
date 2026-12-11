@@ -74,14 +74,25 @@ See UserManual.pdf for every GUI feature with screenshots.
 
 ## Reproducing the Experiments
 
-Run these from the project folder (each takes roughly one to three minutes):
+Run these commands sequentially from the project folder:
 
     python src/experiments.py
     python src/match_experiments.py
     python src/generate_graphs.py
 
-The first two write search_results.csv and win_rate_results.csv to data/.
-The third writes final_statistics.csv and the graphs to data/ and data/graphs/.
+Back up existing results before rerunning. Do not run benchmarks concurrently.
+The search script runs 270 regular searches (three board sizes, depths 1–3,
+three configurations and ten repetitions) and 13 single-run scalability cases
+at depths 4–5. Each search has a 120-second limit. The full benchmark may take
+considerably longer than a few minutes.
+
+The match script runs 120 baseline games and 30 head-to-head games. The latter
+use paired randomized openings, alternating colors and a two-second per-move
+search limit. Timeouts are recorded.
+
+The graph script produces final_statistics.csv and 15 PNG graphs.
+Memory measurements are peak traced Python allocations in KiB, not total RAM.
+Timed-out searches are reported separately from completed-search averages.
 
 ## Project Structure
 
@@ -100,6 +111,11 @@ The third writes final_statistics.csv and the graphs to data/ and data/graphs/.
     |   |-- test_game.py
     |-- data/
     |   |-- search_results.csv
+    |   |-- search_summary.csv
+    |   |-- scalability_results.csv
+    |   |-- scalability_summary.csv
+    |   |-- head_to_head_results.csv
+    |   |-- head_to_head_summary.csv
     |   |-- win_rate_results.csv
     |   |-- final_statistics.csv
     |   |-- graphs/
@@ -111,9 +127,11 @@ The third writes final_statistics.csv and the graphs to data/ and data/graphs/.
 
 ## Testing
 
-To run the game rule tests:
+To run the seven game rule tests:
 
     python src/test_game.py
+
+Expected output: `All 7 tests passed`.
 
 ## Current Limitations
 
