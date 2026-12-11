@@ -6,6 +6,7 @@ from search import best_move
 def make_ai(depth, use_alphabeta=True):
     """Return a player function that picks moves with search at depth."""
     def player(state):
+        """Choose a move using the configured search depth."""
         move, stats = best_move(state, depth, use_alphabeta)
         return move
     return player

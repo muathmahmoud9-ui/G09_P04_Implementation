@@ -13,7 +13,9 @@ from search import best_move
 from concurrent.futures import ThreadPoolExecutor
 
 class PenteGUI:
+    """Manage the Pente game interface and AI tasks."""
     def __init__(self, root):
+        """Initialize the game state, settings and interface."""
         self.root = root
         self.root.title("Intelligent Pente Player")
         self.root.geometry("1100x750")
@@ -45,6 +47,7 @@ class PenteGUI:
         self.draw_board()
 
     def create_interface(self):
+        """Build the main game window and controls."""
         header = tk.Label(
             self.root,
             text="PENTE AI",
@@ -106,6 +109,7 @@ class PenteGUI:
         tk.Button(self.panel, text="Heuristic Weights", font=("Arial", 11, "bold"), bg="#3977C2", fg="white", command=self.open_weights).pack(fill="x", padx=20, pady=2)
 
     def open_weights(self):
+        """Open the heuristic weight settings window."""
         window = tk.Toplevel(self.root)
         window.title("Heuristic Weights")
         window.configure(bg="#141B29")
@@ -118,6 +122,7 @@ class PenteGUI:
             entries[key] = entry
 
         def apply():
+            """Validate and apply the entered heuristic weights."""
             if self.future is not None and not self.future.done():
                 messagebox.showwarning("Weights", "Wait for the current search or matches to finish.", parent=window)
                 return
@@ -135,6 +140,7 @@ class PenteGUI:
             window.destroy()
 
         def reset():
+            """Restore the default weights in the input fields."""
             for key, entry in entries.items():
                 entry.delete(0, tk.END)
                 entry.insert(0, str(self.default_weights[key]))
@@ -143,6 +149,7 @@ class PenteGUI:
         tk.Button(window, text="Apply", command=apply).grid(row=len(entries), column=1, padx=10, pady=10)
 
     def open_matches(self):
+        """Open the AI match runner window."""
         if self.match_window is not None and self.match_window.winfo_exists():
             self.match_window.lift()
             return
@@ -179,22 +186,26 @@ class PenteGUI:
         progress.pack(fill="x", padx=20, pady=5)
         updates = Queue()
         def close_matches():
+            """Request match cancellation and close the window."""
             self.match_cancel.set()
             window.destroy()
 
         window.protocol("WM_DELETE_WINDOW", close_matches)
 
         def player(name, depth, seconds):
+            """Create a player function for the selected algorithm."""
             if name == "Random":
                 return random_move
             if name == "Greedy":
                 return greedy_move
             def search_player(state):
+                """Choose a move using the configured search."""
                 move, stats = best_move(state, depth, name == "Alpha-Beta", seconds)
                 return move
             return search_player
 
         def run():
+            """Validate settings and start the match task."""
             if self.active_mode != "Human vs Human" or (self.future is not None and not self.future.done()):
                 messagebox.showwarning("Matches", "Select Human vs Human, start a new game and wait for any search to finish.", parent=window)
                 return
@@ -219,6 +230,7 @@ class PenteGUI:
             status.config(text="Running matches... Please wait.")
             result_label.config(text="A Wins: --     Draws: --     B Wins: --")
             def work():
+                """Play matches and collect results and progress updates."""
                 start = time.perf_counter()
                 seconds = self.parse_limit(config["time_limit_seconds"])
                 pa = player(config["player_a"], config["depth_a"], seconds)
@@ -254,6 +266,7 @@ class PenteGUI:
             future = self.executor.submit(work)
             self.future = future
             def poll():
+                """Update match progress and display the completed results."""
                 if not window.winfo_exists():
                     return
                 try:
@@ -280,6 +293,7 @@ class PenteGUI:
             poll()
 
         def export():
+            """Save the match results to a CSV file."""
             if not saved:
                 return
             path = filedialog.asksaveasfilename(parent=window, defaultextension=".csv", filetypes=[("CSV files", "*.csv")], initialfile="match_results.csv")
@@ -297,6 +311,7 @@ class PenteGUI:
         run_button = tk.Button(window, text="Run Matches", command=run, bg="#3977C2", fg="white", font=("Arial", 12, "bold"))
         run_button.pack(fill="x", padx=20, pady=8)
         def stop():
+            """Request cancellation after the current game."""
             self.match_cancel.set()
             status.config(text="Stopping after the current game...")
             cancel_button.config(state="disabled")
@@ -307,6 +322,7 @@ class PenteGUI:
         export_button.pack(fill="x", padx=20, pady=5)
 
     def open_comparison(self):
+        """Open the side-by-side algorithm comparison window."""
         if self.comparison_window is not None and self.comparison_window.winfo_exists():
             self.comparison_window.lift()
             return
@@ -332,6 +348,7 @@ class PenteGUI:
         summary.pack(pady=8)
 
         def run():
+            """Validate the current position and start the comparison."""
             if self.state.is_terminal():
                 messagebox.showwarning("Comparison", "Start a new game first.", parent=window)
                 return
@@ -352,10 +369,12 @@ class PenteGUI:
             for label in labels:
                 label.config(text="Searching...")
             def compare():
+                """Run both searches on copies of the same position."""
                 return (best_move(snapshot.copy(), depth, False, seconds), best_move(snapshot.copy(), depth, True, seconds))
             future = self.executor.submit(compare)
             self.future = future
             def poll():
+                """Display the comparison results when the task finishes."""
                 if not window.winfo_exists():
                     return
                 if not future.done():
@@ -377,6 +396,7 @@ class PenteGUI:
         button.pack(fill="x", padx=22, pady=8)
 
     def create_label(self, text, size=11, bold=False):
+        """Create and pack a label in the settings panel."""
         if bold:
             font_style = "bold"
         else:
@@ -396,11 +416,13 @@ class PenteGUI:
 
     @staticmethod
     def parse_limit(value):
+        """Convert the selected time limit into seconds."""
         if value == "Unlimited":
             return None
         return float(value)
 
     def create_settings(self):
+        """Create the game mode and search settings controls."""
         self.create_label("GAME SETTINGS", 15, True)
 
         self.create_label("Game Mode")
@@ -450,6 +472,7 @@ class PenteGUI:
         )
 
     def create_capture_panel(self):
+        """Create the captured-pair counters."""
         self.create_label("CAPTURED PAIRS", 15, True)
 
         self.white_captures = self.create_label(
@@ -465,6 +488,7 @@ class PenteGUI:
         )
 
     def create_statistics(self):
+        """Create the AI search statistics labels."""
         self.create_label("AI STATISTICS", 15, True)
 
         self.nodes_label = self.create_label(
@@ -480,6 +504,7 @@ class PenteGUI:
         )
 
     def draw_board(self):
+        """Redraw the board grid and all placed stones."""
         self.canvas.delete("all")
 
         for i in range(self.board_size):
@@ -516,6 +541,7 @@ class PenteGUI:
                     self.draw_stone(row, col)
 
     def draw_stone(self, row, col):
+        """Draw a stone at the given board position."""
         x = self.margin + col * self.cell_size
         y = self.margin + row * self.cell_size
 
@@ -532,6 +558,7 @@ class PenteGUI:
         )
 
     def place_stone(self, event):
+        """Handle a human move and report invalid positions."""
         if self.state.is_terminal() or self.is_ai_turn():
             return
         col = round((event.x - self.margin) / self.cell_size)
@@ -545,6 +572,7 @@ class PenteGUI:
         self.schedule_ai()
 
     def refresh_game(self):
+        """Refresh the board, capture counters and game status."""
         self.draw_board()
         self.white_captures.config(text=f"White: {self.state.captures[WHITE] // 2} / 5")
         self.black_captures.config(text=f"Black: {self.state.captures[BLACK] // 2} / 5")
@@ -563,17 +591,20 @@ class PenteGUI:
         self.status.config(text=text, fg="#6EE7B7")
 
     def is_ai_turn(self):
+        """Check whether the current turn belongs to an AI player."""
         return self.active_mode == "AI vs AI" or (
             self.active_mode == "Human vs AI" and self.state.player == BLACK
         )
 
     def schedule_ai(self):
+        """Schedule an AI move if the game is still active."""
         if self.state.is_terminal() or not self.is_ai_turn():
             return
         generation = self.generation
         self.root.after(150, self.ai_move, generation)
 
     def ai_move(self, generation):
+        """Start a background search for the current AI turn."""
         if generation != self.generation or self.state.is_terminal() or not self.is_ai_turn():
             return
         if self.future is not None and not self.future.done():
@@ -584,6 +615,7 @@ class PenteGUI:
         self.poll_ai(generation, self.future)
 
     def poll_ai(self, generation, future):
+        """Wait for the AI result and apply the selected move."""
         if generation != self.generation:
             return
         if not future.done():
@@ -607,6 +639,7 @@ class PenteGUI:
         self.schedule_ai()
 
     def new_game(self):
+        """Reset the game using the selected settings."""
         self.generation += 1
         self.board_size = self.size_choice.get()
         self.cell_size = 576 // (self.board_size - 1)
@@ -620,6 +653,7 @@ class PenteGUI:
         self.schedule_ai()
 
     def close(self):
+        """Cancel matches, shut down the executor and close the window."""
         self.match_cancel.set()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
