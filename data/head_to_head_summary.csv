@@ -1,0 +1,4 @@
+board_size,algorithm_a,depth_a,algorithm_b,depth_b,games,a_wins,b_wins,draws,a_win_rate,b_win_rate,timeouts,time_seconds
+9,Minimax,1,Minimax,3,10,1,9,0,10.0,90.0,56,112.271563
+9,Alpha-Beta,1,Alpha-Beta,3,10,2,8,0,20.0,80.0,0,34.214435
+9,Minimax,2,Alpha-Beta,2,10,5,5,0,50.0,50.0,0,81.63778

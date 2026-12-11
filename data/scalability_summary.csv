@@ -1,0 +1,14 @@
+board_size,depth,algorithm,runs,completed,timeouts,mean_time_seconds,median_time_seconds,std_time_seconds,best_time_seconds,worst_time_seconds,mean_memory_kib
+9,4,Minimax,1,0,1,,,,,,
+9,4,Alpha-Beta,1,1,0,10.677435,10.677435,,10.677435,10.677435,8.5
+9,4,Alpha-Beta without ordering,1,1,0,16.418287,16.418287,,16.418287,16.418287,5.836
+9,5,Alpha-Beta,1,1,0,38.258556,38.258556,,38.258556,38.258556,10.344
+9,5,Alpha-Beta without ordering,1,0,1,,,,,,
+13,4,Alpha-Beta,1,1,0,12.574851,12.574851,,12.574851,12.574851,7.445
+13,4,Alpha-Beta without ordering,1,1,0,29.266734,29.266734,,29.266734,29.266734,14.102
+13,5,Alpha-Beta,1,1,0,60.550508,60.550508,,60.550508,60.550508,10.727
+13,5,Alpha-Beta without ordering,1,0,1,,,,,,
+19,4,Alpha-Beta,1,1,0,14.24801,14.24801,,14.24801,14.24801,9.008
+19,4,Alpha-Beta without ordering,1,1,0,35.917188,35.917188,,35.917188,35.917188,15.664
+19,5,Alpha-Beta,1,1,0,82.587639,82.587639,,82.587639,82.587639,10.672
+19,5,Alpha-Beta without ordering,1,0,1,,,,,,
